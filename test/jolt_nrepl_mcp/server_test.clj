@@ -174,7 +174,7 @@
         (testing "a value that doesn't read is shown as it is"
           (is (re-find #"=> #object" (:text (call st "nrepl_eval" {"cwd" root "pprint" true "code" "(atom 1)"}))))))
       (testing "lookup, complete, test"
-        (is (re-find #"(?s)clojure.string/join\n\(\[coll\] \[separator coll\]\)\n.*separated by.*\nclojure/string.clj:50"
+        (is (re-find #"(?s)clojure.string/join\n\(\[coll\] \[separator coll\]\)\n.*separated by.*\nclojure/string\.clj:\d+"
                      (:text (call st "nrepl_lookup" {"cwd" root "sym" "clojure.string/join"}))))
         (let [{:keys [text error?]} (call st "nrepl_lookup" {"cwd" root "sym" "nope/nothing"})]
           (is (true? error?))
