@@ -349,8 +349,13 @@
       (let [pid (str/trim (slurp pid-file))]
         (when (= root (:root @state)) (client/disconnect! state))
         (let [{:keys [exit err]} (kill! pid)
-              ;; kill's words for a pid already gone, and taskkill's
-              gone? (or (zero? exit) (re-find #"(?i)no such process|not found" (str err)))]
+              ;; taskkill reports a missing pid in the system's language, so
+              ;; Windows asks ProcessHandle. Unix keeps kill's words, since
+              ;; kill -0 also fails for a pid this user may not signal.
+              gone? (or (zero? exit)
+                        (if windows?
+                          (not (alive? pid))
+                          (re-find #"(?i)no such process" (str err))))]
           (if-not gone?
             (mcp/tool-result (str "could not stop pid " pid ": " (str/trim (str err))) :error? true)
             (do (fs/delete-if-exists pid-file)
