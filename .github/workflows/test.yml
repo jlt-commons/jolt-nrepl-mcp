@@ -16,6 +16,10 @@ jobs:
             target: x86_64-linux
           - os: macos-latest
             target: aarch64-macos
+          # tests and specs only: `jolt build` there needs a MinGW and Chez
+          # toolchain, and no Windows binary is released yet
+          - os: windows-latest
+            target: x86_64-windows
     runs-on: ${{ matrix.os }}
     env:
       JOLT_GITLIBS_DIR: ${{ github.workspace }}/.ci-deps/gitlibs
@@ -25,6 +29,7 @@ jobs:
 
       # Latest jolt by default; the JOLT_PIN repository variable pins one.
       - name: Resolve jolt version
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           JOLT_PIN: ${{ vars.JOLT_PIN }}
@@ -39,6 +44,7 @@ jobs:
           echo "JOLT_VERSION=$ver" >> "$GITHUB_ENV"
 
       - name: Install jolt
+        shell: bash
         run: ci/install-jolt.sh "${JOLT_VERSION}" "${{ matrix.target }}"
 
       # the tests' nREPL server with middleware fetches jolt-lang/nrepl
@@ -57,6 +63,7 @@ jobs:
 
       # a source run can pass where the closed-world binary fails
       - name: Build and smoke test the binary
+        if: runner.os != 'Windows'
         run: |
           jolt build -m jolt-nrepl-mcp.server -o target/jolt-nrepl-mcp
           cd "$RUNNER_TEMP" && jolt "$GITHUB_WORKSPACE/ci/smoke.clj" "$GITHUB_WORKSPACE/target/jolt-nrepl-mcp"
