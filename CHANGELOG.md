@@ -15,6 +15,12 @@
   project root, and a `cwd` below the connected project's root reconnected
   with a new session each call. Both compared a path with the text
   `root + "/"`; they compare path components now.
+- CI runs the tests and specs on Windows too. The binary build and smoke
+  test stay on macOS and Linux, since no Windows binary is released yet.
+
+Thanks to Jed Clinger ([@noonian](https://github.com/noonian)) for the
+Windows support in this release, and for testing it on a real Windows
+machine ([#11](https://github.com/jlt-commons/jolt-nrepl-mcp/pull/11)).
 
 ## v0.4.3 - 2026-11-22
 
