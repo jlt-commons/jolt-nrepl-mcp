@@ -31,14 +31,40 @@
       (wait-for-port root)
       {:root root :proc proc})))
 
+(def ^:private windows?
+  (str/starts-with? (str/lower-case (str (System/getProperty "os.name"))) "windows"))
+
+(defn- tree
+  "The process and its descendants, listed before it's stopped: once the
+  parent is gone its children can't be found from it."
+  [proc]
+  (let [h (.toHandle ^Process (:proc proc))]
+    (cons h (iterator-seq (.iterator (.descendants h))))))
+
+(defn- delete-root!
+  "Windows won't delete a directory a live process has as its working
+  directory, so there retry for a while, then leave the temp dir behind."
+  [root]
+  (loop [tries (if windows? 50 2)]
+    (let [err (try (fs/delete-tree root {:force true}) nil
+                   ;; a server removes its .nrepl-port on the way out, which
+                   ;; races delete-tree's walk (NoSuchFileException)
+                   (catch java.nio.file.FileSystemException e e))]
+      (cond (nil? err) nil
+            (> tries 1) (do (Thread/sleep 200) (recur (dec tries)))
+            windows? (println "left behind:" root (str err))
+            :else (throw err)))))
+
 (defn stop-server! [{:keys [root proc]}]
-  (p/destroy-tree proc)
-  ;; wait for it to exit: a server removes its .nrepl-port on the way out,
-  ;; which races delete-tree's walk
-  (deref proc 10000 nil)
-  (try (fs/delete-tree root {:force true})
-       (catch java.nio.file.NoSuchFileException _
-         (fs/delete-tree root {:force true}))))
+  (let [handles (tree proc)]
+    (p/destroy-tree proc)
+    ;; wait for it to exit before deleting its directory
+    (deref proc 10000 nil)
+    (when windows?
+      (println "stopped server" root "still alive:"
+               (vec (keep #(when (.isAlive %) (.pid %)) handles))
+               "of" (mapv #(.pid %) handles)))
+    (delete-root! root)))
 
 (def ^:dynamic *base* nil)
 (def ^:dynamic *rich* nil)
