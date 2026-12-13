@@ -10,7 +10,12 @@ base="https://github.com/jolt-lang/jolt/releases/download/${ver}/jolt-${ver}-${t
 case "$target" in
   *windows)
     curl -fsSL -o jolt.zip "${base}.zip"
-    unzip -q jolt.zip -d "$dest"
+    # Git Bash on the Windows runners has no unzip, but the image has 7-Zip
+    if command -v unzip >/dev/null; then
+      unzip -q jolt.zip -d "$dest"
+    else
+      7z x -y -o"$(cygpath -w "$dest")" jolt.zip >/dev/null
+    fi
     exe=$(find "$dest" -name jolt.exe | head -1) ;;
   *)
     curl -fsSL -o jolt.tar.gz "${base}.tar.gz"

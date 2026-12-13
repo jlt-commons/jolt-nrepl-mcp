@@ -3,6 +3,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.edn :as edn]
+            [clojure.java.io :as io]
             [clojure.pprint :as pprint]
             [clojure.string :as str]
             [jolt-nrepl-mcp.client :as client]
@@ -169,8 +170,10 @@
          (if (empty? servers)
            " none found"
            (apply str (for [{:keys [port pid command dir ops]} servers]
-                        (str "\n  port " port " pid " pid " " command " " dir
-                             (when (= dir root) " (this project)")
+                        ;; no dir on Windows, which tells no other process's
+                        (str "\n  port " port " pid " pid " " command
+                             (when dir (str " " dir))
+                             (when (and dir (= dir root)) " (this project)")
                              (when (some #{"interrupt"} ops) " [interrupt]"))))))))
 
 (defn- arg [args k]
@@ -226,22 +229,67 @@
         (fs/exists? (fs/path root command)) (shell-quote command)
         :else command))
 
+;; Windows has no sh, nohup or kill on the PATH an MCP client starts the
+;; server with (Git for Windows puts only its cmd directory there), so a
+;; server is started, checked and stopped there without a shell.
+(def ^:private windows? discover/windows?)
+
+(defn- windows-launcher
+  "The launcher as program words for CreateProcess, which no shell parses.
+  A path to an existing file is one word, made absolute against `root`:
+  the child's working directory does not resolve its own program. Anything
+  else is split on spaces, as sh would split it."
+  [root command]
+  (cond (nil? command) ["jolt"]
+        (fs/exists? (fs/path root command)) [(str (fs/absolutize (fs/path root command)))]
+        :else (str/split (str/trim command) #"\s+")))
+
+(defn- spawn!
+  "Start `<launcher> <flags> nrepl-server 0` in `root`, detached from this
+  process's stdio (stdout is the MCP channel), appending its output to
+  .jolt/nrepl.log. Returns its pid as a string."
+  [root command flags]
+  (if windows?
+    (let [argv (-> (windows-launcher root command) (into flags) (into ["nrepl-server" "0"]))]
+      (-> (ProcessBuilder. ^java.util.List argv)
+          (.directory (io/file root))
+          (.redirectErrorStream true)
+          (.redirectOutput (java.lang.ProcessBuilder$Redirect/appendTo (io/file root ".jolt/nrepl.log")))
+          (.redirectInput (java.lang.ProcessBuilder$Redirect/from (io/file "NUL")))
+          (.start)
+          (.pid)
+          str))
+    (-> (p/shell {:dir root :out :string}
+                 "sh" "-c" (str "nohup " (str/join " " (cons (launcher root command) flags))
+                                " nrepl-server 0 >> .jolt/nrepl.log 2>&1 < /dev/null & echo $!"))
+        :out str/trim)))
+
 (defn- alive? [pid]
-  (zero? (:exit (p/shell {:continue true :out :string :err :string} "kill" "-0" pid))))
+  (if windows?
+    (let [h (ProcessHandle/of (parse-long pid))]
+      (boolean (and (.isPresent h) (.isAlive (.get h)))))
+    (zero? (:exit (p/shell {:continue true :out :string :err :string} "kill" "-0" pid)))))
+
+(defn- kill!
+  "Stop the process `pid` and, on Windows, what it started (a .cmd launcher
+  hands off to jolt). {:exit :err}, as p/shell gives them."
+  [pid]
+  (if windows?
+    (p/shell {:continue true :out :string :err :string} "taskkill" "/PID" pid "/T" "/F")
+    (p/shell {:continue true :out :string :err :string} "kill" pid)))
 
 (defn- log-tail [root]
   (let [log (str root "/.jolt/nrepl.log")]
     (when (fs/exists? log) (truncate (slurp log) 3000))))
 
 (defn- launch!
-  "Start `cmd nrepl-server 0` in `root` and wait for it to answer. Returns
-  {:pid ..} once it does, or {:error text} when the process exits first or
-  `wait-ms` runs out."
-  [state root cmd wait-ms]
+  "Start `<launcher> <flags> nrepl-server 0` in `root` and wait for it to
+  answer. Returns {:pid ..} once it does, or {:error text} when the process
+  exits first or `wait-ms` runs out."
+  [state root command flags wait-ms]
   (let [port-file (str root "/.nrepl-port")
-        pid (-> (p/shell {:dir root :out :string}
-                         "sh" "-c" (str "nohup " cmd " nrepl-server 0 >> .jolt/nrepl.log 2>&1 < /dev/null & echo $!"))
-                :out str/trim)
+        cmd (str/join " " (cons (launcher root command) flags))
+        pid (spawn! root command flags)
         deadline (+ (System/currentTimeMillis) wait-ms)]
     (spit (str root "/.jolt/nrepl.pid") pid)
     (loop []
@@ -267,7 +315,7 @@
         implicit? (and (nil? given) (not (re-find #"(^|\s)-A" (str command))))
         aliases (alias-names (cond (some? given) given implicit? (default-aliases root) :else []))
         a-flag (fn [as] (when (seq as) (str "-A:" (str/join ":" as))))
-        cmd-for (fn [as] (str (launcher root command) (when-let [f (a-flag as)] (str " " f))))]
+        flags-for (fn [as] (if-let [f (a-flag as)] [f] []))]
     ;; a running eval holds the client, so reachable? can't tell a live
     ;; server from a dead one: starting now would replace a live server's
     ;; .nrepl-port with a second server's
@@ -281,9 +329,9 @@
       (do
         (fs/delete-if-exists port-file)
         (fs/create-dirs (str root "/.jolt"))
-        (let [first-try (launch! state root (cmd-for aliases) wait-ms)
+        (let [first-try (launch! state root command (flags-for aliases) wait-ms)
               retry? (and (:error first-try) implicit? (seq aliases))
-              {:keys [pid error]} (if retry? (launch! state root (cmd-for []) wait-ms) first-try)]
+              {:keys [pid error]} (if retry? (launch! state root command (flags-for []) wait-ms) first-try)]
           (if error
             (mcp/tool-result (if retry? (str (:error first-try) "\n\nWithout " (a-flag aliases) ": " error) error)
                              :error? true)
@@ -300,8 +348,9 @@
       (mcp/tool-result (str "no server started by nrepl_start in " root) :error? true)
       (let [pid (str/trim (slurp pid-file))]
         (when (= root (:root @state)) (client/disconnect! state))
-        (let [{:keys [exit err]} (p/shell {:continue true :out :string :err :string} "kill" pid)
-              gone? (or (zero? exit) (re-find #"(?i)no such process" (str err)))]
+        (let [{:keys [exit err]} (kill! pid)
+              ;; kill's words for a pid already gone, and taskkill's
+              gone? (or (zero? exit) (re-find #"(?i)no such process|not found" (str err)))]
           (if-not gone?
             (mcp/tool-result (str "could not stop pid " pid ": " (str/trim (str err))) :error? true)
             (do (fs/delete-if-exists pid-file)

@@ -137,6 +137,23 @@ from PATH when there is one, and otherwise runs this checkout with jolt;
 through `JOLT_NREPL_MCP_CWD`. Set `JOLT` to use a different
 launcher (a clone's `bin/jolt`, say).
 
+### Windows
+
+There is no release binary for Windows yet, so the server runs from a checkout
+with jolt. The plugin installs as above: Claude Code runs
+`bin/jolt-nrepl-mcp.cmd`, the sh launcher's twin, for the extensionless command
+in `plugin.json`. Without the plugin, register the `.cmd` itself:
+
+```powershell
+claude mcp add --scope user jolt-nrepl -- C:\path\to\jolt-nrepl-mcp\bin\jolt-nrepl-mcp.cmd
+```
+
+Nothing needs Git Bash or a POSIX shell: `nrepl_start` starts `jolt
+nrepl-server` itself, `nrepl_stop` stops it and what it started with
+`taskkill /T`, and `scan` lists servers from `netstat` and `tasklist`. Windows
+won't tell one process another's working directory, so a scan there shows no
+directory for a server.
+
 ## Development
 
 ```bash
