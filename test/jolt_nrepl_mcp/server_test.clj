@@ -274,16 +274,20 @@
         (is (not (fs/exists? (str root "/pwned")))))
       (testing "a launcher path with a space in it"
         (let [dir (str root "/with space")
-              launcher (str dir "/jolt")]
+              ;; Windows runs a .cmd launcher, and has no executable bit
+              script (if discover/windows? "jolt.cmd" "jolt")
+              launcher (str dir "/" script)]
           (fs/create-dirs dir)
-          (spit launcher "#!/bin/sh\nexec jolt \"$@\"\n")
-          (fs/set-posix-file-permissions launcher "rwxr-xr-x")
+          (if discover/windows?
+            (spit launcher "@jolt %*\r\n")
+            (do (spit launcher "#!/bin/sh\nexec jolt \"$@\"\n")
+                (fs/set-posix-file-permissions launcher "rwxr-xr-x")))
           (let [{:keys [text error?]} (call st "nrepl_start" {"cwd" root "command" launcher})]
             (is (false? error?) text)
             (is (re-find #"started nREPL" text))))
         (testing "a relative launcher path is looked up in the project"
           (call st "nrepl_stop" {"cwd" root})
-          (let [{:keys [text error?]} (call st "nrepl_start" {"cwd" root "command" "with space/jolt"})]
+          (let [{:keys [text error?]} (call st "nrepl_start" {"cwd" root "command" (str "with space/" (if discover/windows? "jolt.cmd" "jolt"))})]
             (is (false? error?) text)
             (is (re-find #"started nREPL" text)))))
       (finally
@@ -355,6 +359,42 @@
                "java          5 me   10u  IPv6 0x1e      0t0  TCP *:7888 (LISTEN)\n"
                "java          5 me   11u  IPv4 0x1f      0t0  TCP *:7888 (LISTEN)\n"
                "Joplin        6 me   31u  IPv6 0x2a      0t0  TCP [::1]:2658 (LISTEN)\n")))))
+
+(deftest parses-netstat-listeners
+  ;; a listening socket by its foreign address, whatever language the state
+  ;; column is in; connections and UDP left out
+  (is (= [{:pid 4604 :port 58613}
+          {:pid 1832 :port 135}
+          {:pid 77 :port 7888}]
+         (discover/parse-netstat
+          (str "\nActive Connections\n\n"
+               "  Proto  Local Address          Foreign Address        State           PID\n"
+               "  TCP    127.0.0.1:58613        0.0.0.0:0              LISTENING       4604\n"
+               "  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN         1832\n"
+               "  TCP    127.0.0.1:58613        127.0.0.1:50122        ESTABLISHED     4604\n"
+               "  TCP    [::]:7888              [::]:0                 LISTENING       77\n"
+               "  TCP    [::]:7888              [::]:0                 LISTENING       77\n"
+               "  UDP    0.0.0.0:5353           *:*                                    2210\n")))))
+
+(deftest parses-tasklist-names
+  (is (= {4604 "jolt" 1832 "svchost" 9 "Code"}
+         (discover/parse-tasklist
+          (str "\"jolt.exe\",\"4604\",\"Console\",\"1\",\"50,000 K\"\r\n"
+               "\"svchost.exe\",\"1832\",\"Services\",\"0\",\"9,120 K\"\r\n"
+               "\"Code.EXE\",\"9\",\"Console\",\"1\",\"1,024 K\"\r\n")))))
+
+(deftest a-windows-launcher-is-program-words
+  (let [words #'s/windows-launcher
+        root (str (fs/create-temp-dir {:prefix "jnm-launcher"}))]
+    (try
+      (fs/create-dirs (str root "/with space"))
+      (spit (str root "/with space/jolt.cmd") "@jolt %*\r\n")
+      (is (= ["jolt"] (words root nil)))
+      (is (= ["jolt" "-J-Xfoo"] (words root "jolt  -J-Xfoo")) "split as sh would")
+      (is (= [(str (fs/absolutize (fs/path root "with space/jolt.cmd")))]
+             (words root "with space/jolt.cmd"))
+          "a file is one word, made absolute against the project")
+      (finally (fs/delete-tree root {:force true})))))
 
 (deftest pretty-leaves-flat-seqs-and-unreadable-values-alone
   (is (= "(1 2 3)" (s/pretty "(1 2 3)")))

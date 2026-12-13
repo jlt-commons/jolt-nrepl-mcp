@@ -309,7 +309,7 @@
         (connect-inner! state {:root root :host (or host "127.0.0.1")
                                :port (if (fs/exists? (str root "/.nrepl-port")) (read-port root) port)}))
       (let [dir (canonical-dir cwd)]
-        (when-not (and live? root (or (= dir root) (str/starts-with? dir (str root "/"))))
+        (when-not (and live? root (fs/starts-with? dir root))
           (let [root' (or (find-root dir)
                           (fail :missing-port
                                 (str "No .nrepl-port in " dir " or any parent. Start a server with nrepl_start, or list running ones with nrepl_status scan=true.")
@@ -454,14 +454,15 @@
 (defn- project-file [root file]
   (when-not (and (string? file) (not (str/blank? file)))
     (fail :invalid-file "file must be a nonempty path"))
+  ;; by path component, not by the text "root/": Windows separates with \
   (let [path (fs/normalize (fs/path root file))
-        inside? #(str/starts-with? (str %) (str root "/"))]
+        inside? #(fs/starts-with? % root)]
     (when-not (or (inside? path) (fs/exists? path))
       (fail :path-escape "file is outside the project root" {:file file}))
     (when-not (fs/exists? path)
       (fail :missing-file (str "No such file: " file) {:file file}))
     (let [real (fs/real-path path)]
-      (when-not (str/starts-with? (str real) (str root "/"))
+      (when-not (inside? real)
         (fail :path-escape "file is outside the project root" {:file file}))
       (when-not (fs/regular-file? real)
         (fail :invalid-file "not a regular file" {:file file}))

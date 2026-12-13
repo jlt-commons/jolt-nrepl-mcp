@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Runs on Windows from a checkout. `bin/jolt-nrepl-mcp.cmd` is the plugin
+  launcher there; Claude Code picks it for the command `plugin.json` already
+  names. Starting, checking and stopping a server needed `sh`, `nohup` and
+  `kill`, which a Windows MCP client doesn't put on PATH: there `nrepl_start`
+  starts `jolt nrepl-server` directly, `nrepl_stop` stops it with
+  `taskkill /T` (jolt.exe hands off to a child process, so killing only the
+  pid it started would leave the server running), and `nrepl_status`'s scan
+  reads `netstat` and `tasklist` in place of `lsof`, with no directory. Unix
+  is unchanged.
+- Fixed: on Windows `nrepl_load_file` refused every file as outside the
+  project root, and a `cwd` below the connected project's root reconnected
+  with a new session each call. Both compared a path with the text
+  `root + "/"`; they compare path components now.
+
 ## v0.4.3 - 2026-11-22
 
 - Needs jolt 0.8.26 or later (`:jolt/min-version`). From 0.8.26 jolt's nREPL
