@@ -11,6 +11,9 @@
   pid it started would leave the server running), and `nrepl_status`'s scan
   reads `netstat` and `tasklist` in place of `lsof`, with no directory. Unix
   is unchanged.
+- On Windows, `nrepl_stop` tells that a server had already exited by asking
+  whether its process is still alive, so it works whatever the system's
+  language is. It used to look for taskkill's English "not found".
 - Fixed: on Windows `nrepl_load_file` refused every file as outside the
   project root, and a `cwd` below the connected project's root reconnected
   with a new session each call. Both compared a path with the text
