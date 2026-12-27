@@ -1,10 +1,18 @@
-name: test
+name: ci
 
 on:
   push:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      jolt-version:
+        description: "jolt version to install (blank = v0.8.37; 'nightly' for main)"
+        required: false
+        default: ""
+
+env:
+  JOLT_VERSION: ${{ inputs.jolt-version || 'v0.8.37' }}
 
 jobs:
   test:
@@ -26,22 +34,6 @@ jobs:
       JOLT_MAVEN_REPOSITORY: ${{ github.workspace }}/.ci-deps/m2
     steps:
       - uses: actions/checkout@v7
-
-      # Latest jolt by default; the JOLT_PIN repository variable pins one.
-      - name: Resolve jolt version
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOLT_PIN: ${{ vars.JOLT_PIN }}
-        run: |
-          if [ -n "$JOLT_PIN" ]; then
-            ver="$JOLT_PIN"
-          else
-            ver=$(gh api repos/jolt-lang/jolt/releases/latest --jq .tag_name)
-            [ -n "$ver" ] && [ "$ver" != "null" ] || { echo "could not resolve latest jolt"; exit 1; }
-          fi
-          echo "jolt: $ver"
-          echo "JOLT_VERSION=$ver" >> "$GITHUB_ENV"
 
       - name: Install jolt
         shell: bash

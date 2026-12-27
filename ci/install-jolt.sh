@@ -4,6 +4,10 @@
 set -euo pipefail
 ver="$1"
 target="$2"
+case "$ver" in
+  v*) ;;
+  *) ver="v$ver" ;;
+esac
 dest="$HOME/.jolt-dist"
 mkdir -p "$dest"
 base="https://github.com/jolt-lang/jolt/releases/download/${ver}/jolt-${ver}-${target}"
