@@ -7,12 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       jolt-version:
-        description: "jolt version to install (blank = v0.8.37; 'nightly' for main)"
+        description: "jolt version to install (blank = v0.8.34; 'nightly' for main)"
         required: false
         default: ""
 
+# v0.8.34 is the last release whose Windows build can spawn a process with a
+# redirected log file; v0.8.35+ reference an unbound proc-win-FILE-SHARE-DELETE
+# in host/chez/java/process.ss. Bump once that is fixed.
 env:
-  JOLT_VERSION: ${{ inputs.jolt-version || 'v0.8.37' }}
+  JOLT_VERSION: ${{ inputs.jolt-version || 'v0.8.34' }}
 
 jobs:
   test:
