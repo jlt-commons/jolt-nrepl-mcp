@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0 - 2026-12-26
 
 - Runs on Windows from a checkout. `bin/jolt-nrepl-mcp.cmd` is the plugin
   launcher there; Claude Code picks it for the command `plugin.json` already
